@@ -26,12 +26,17 @@ jobs:
       - run: npm ci || npm install
       - run: npm run build
       - run: npm run typecheck
-      - run: npm run test:coverage
-      - run: npm run check:pkg
+      - if: matrix.node == 18
+        run: npm test
+      - if: matrix.node != 18
+        run: npm run test:coverage
+      - if: matrix.node != 18
+        run: npm run check:pkg
 
   e2e-browsers:
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
         pkg: [z-trap, req-race]
     defaults:
