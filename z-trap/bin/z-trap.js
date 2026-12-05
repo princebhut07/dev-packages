@@ -16,6 +16,7 @@ Options:
   --json               Output machine-readable JSON
   --tree               Also print all detected CSS stacking contexts
   --threshold <num>    Z-index arms-race threshold (default: 999)
+  --scale <nums>       Allowed z-index values, e.g. 0,10,20,30,40,50
   --wait <ms>          Wait ms after load before scanning (default: 300)
   --ignore <sel>       Comma-separated CSS selectors to ignore
   --viewport <WxH>     Viewport size, e.g. 1440x900 or 375x812
@@ -35,6 +36,10 @@ const jsonOutput = args.includes("--json");
 const showTree = args.includes("--tree");
 const failOnWarning = args.includes("--fail-on-warning");
 const armsRaceThreshold = Number(getArgValue("--threshold") ?? 999);
+const scaleRaw = getArgValue("--scale");
+const allowedZIndices = scaleRaw
+  ? scaleRaw.split(",").map((n) => Number(n.trim())).filter((n) => !Number.isNaN(n))
+  : null;
 const waitMs = Number(getArgValue("--wait") ?? 300);
 const ignoreRaw = getArgValue("--ignore");
 const ignoreSelectors = ignoreRaw
@@ -68,7 +73,7 @@ try {
   await page.goto(url, { waitUntil: "networkidle" });
   if (waitMs > 0) await page.waitForTimeout(waitMs);
 
-  const opts = { armsRaceThreshold, ignoreSelectors };
+  const opts = { armsRaceThreshold, allowedZIndices, ignoreSelectors };
   const report = await scanPageForZTraps(page, opts);
   const tree = showTree ? await getPageStackingTree(page, opts) : undefined;
 

@@ -48,6 +48,7 @@ export function enableFetchRaceChaos(options = {}) {
     target = typeof globalThis !== "undefined" ? globalThis : null,
     mode = "reverse-order",
     delayMs = 1000,
+    timeoutMs = 1500,
     minDelayMs = 100,
     maxDelayMs = 900,
     doubleSubmitWindowMs = 500,
@@ -72,6 +73,7 @@ export function enableFetchRaceChaos(options = {}) {
     abortedCount: 0,
     unabortedStaleCount: 0,
     duplicateMutations: 0,
+    timeouts: 0,
   };
 
   let seq = 0;
@@ -154,6 +156,13 @@ export function enableFetchRaceChaos(options = {}) {
     }
 
     try {
+      if (mode === "timeout") {
+        await sleep(timeoutMs, signal);
+        stats.timeouts++;
+        onRaceDetected?.({ type: "timeout", method, key, url, timeoutMs });
+        throw new DOMException(`Request timed out after ${timeoutMs}ms`, "TimeoutError");
+      }
+
       const response = await originalFetch(input, init);
 
       // In reverse-order mode, if a newer request arrived while this one was in flight,
@@ -215,6 +224,7 @@ export function enableFetchRaceChaos(options = {}) {
       stats.abortedCount = 0;
       stats.unabortedStaleCount = 0;
       stats.duplicateMutations = 0;
+      stats.timeouts = 0;
       logs.length = 0;
       recentMutations.clear();
     },
@@ -223,15 +233,23 @@ export function enableFetchRaceChaos(options = {}) {
 
 /**
  * Create a race-safe fetch wrapper that automatically aborts previous in-flight
- * GET/HEAD requests for the same normalized key.
+ * GET/HEAD requests for the same normalized key, and optionally deduplicates
+ * concurrent identical mutations (POST/PUT/PATCH/DELETE).
  * @param {typeof fetch} [fetchImpl]
- * @param {(url: string, method: string) => string} [normalizeKey]
+ * @param {((url: string, method: string) => string) | { normalizeKey?: (url: string, method: string) => string, dedupeMutations?: boolean }} [optionsOrNormalizeKey]
  */
 export function createRaceSafeFetch(
   fetchImpl = (...args) => globalThis.fetch(...args),
-  normalizeKey = defaultNormalizeKey
+  optionsOrNormalizeKey = {}
 ) {
+  const isFn = typeof optionsOrNormalizeKey === "function";
+  const normalizeKey = isFn
+    ? optionsOrNormalizeKey
+    : optionsOrNormalizeKey.normalizeKey || defaultNormalizeKey;
+  const dedupeMutations = isFn ? false : Boolean(optionsOrNormalizeKey.dedupeMutations);
+
   const controllers = new Map();
+  const inFlightMutations = new Map();
 
   return async function raceSafeFetch(input, init = {}) {
     const url = extractUrl(input);
@@ -261,6 +279,19 @@ export function createRaceSafeFetch(
           controllers.delete(key);
         }
       }
+    }
+
+    if (dedupeMutations && MUTATION_METHODS.has(method)) {
+      const existing = inFlightMutations.get(key);
+      if (existing) return existing;
+
+      const promise = Promise.resolve(fetchImpl(input, init)).finally(() => {
+        if (inFlightMutations.get(key) === promise) {
+          inFlightMutations.delete(key);
+        }
+      });
+      inFlightMutations.set(key, promise);
+      return promise;
     }
 
     return fetchImpl(input, init);

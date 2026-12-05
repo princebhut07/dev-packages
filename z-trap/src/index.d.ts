@@ -3,6 +3,8 @@ export type TrapType =
   | "overflow-clip"
   | "fixed-containing-block"
   | "sticky-overflow-break"
+  | "invisible-click-blocker"
+  | "z-index-scale-violation"
   | "z-index-arms-race";
 
 export interface ZTrap {
@@ -35,6 +37,8 @@ export interface ZTrapReport {
     overflowClip: number;
     fixedContainingBlock: number;
     stickyOverflowBreak: number;
+    invisibleClickBlocker: number;
+    scaleViolation: number;
     armsRace: number;
   };
   traps: ZTrap[];
@@ -49,6 +53,7 @@ export interface StackingContextNode {
 
 export interface ScanOptions {
   armsRaceThreshold?: number;
+  allowedZIndices?: number[] | null;
   ignoreSelectors?: string[];
   getStyle?: (el: Element) => CSSStyleDeclaration;
 }

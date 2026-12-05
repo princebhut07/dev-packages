@@ -1,6 +1,6 @@
 {
   "name": "z-trap",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Automated CSS stacking-context, overflow-clip, fixed-hijack, sticky-break, and z-index arms-race detector for live DOMs, Playwright, and CI.",
   "type": "module",
   "main": "./src/index.js",

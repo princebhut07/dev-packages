@@ -1,4 +1,4 @@
-export type ChaosMode = "reverse-order" | "jitter" | "throttle-mutations";
+export type ChaosMode = "reverse-order" | "jitter" | "throttle-mutations" | "timeout";
 
 export interface RaceStats {
   totalRequests: number;
@@ -6,6 +6,7 @@ export interface RaceStats {
   abortedCount: number;
   unabortedStaleCount: number;
   duplicateMutations: number;
+  timeouts: number;
 }
 
 export interface RaceLogEntry {
@@ -24,6 +25,7 @@ export interface RaceChaosOptions {
   target?: { fetch: typeof fetch };
   mode?: ChaosMode;
   delayMs?: number;
+  timeoutMs?: number;
   minDelayMs?: number;
   maxDelayMs?: number;
   doubleSubmitWindowMs?: number;
@@ -39,9 +41,14 @@ export interface RaceChaosController {
   resetStats: () => void;
 }
 
+export interface RaceSafeFetchOptions {
+  normalizeKey?: (url: string, method: string) => string;
+  dedupeMutations?: boolean;
+}
+
 export function enableFetchRaceChaos(options?: RaceChaosOptions): RaceChaosController;
 export function createRaceSafeFetch(
   fetchImpl?: typeof fetch,
-  normalizeKey?: (url: string, method: string) => string
+  optionsOrNormalizeKey?: ((url: string, method: string) => string) | RaceSafeFetchOptions
 ): typeof fetch;
 export function formatRaceReport(stats: RaceStats): string;

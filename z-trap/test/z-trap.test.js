@@ -214,3 +214,31 @@ test("10. getStackingTree lists all stacking contexts", () => {
   assert.equal(tree[0].cssProperty, "isolation");
   assert.equal(tree[1].cssProperty, "position + z-index");
 });
+
+test("11. detects invisible-click-blocker on fixed opacity:0 overlay with pointer-events:auto", () => {
+  const overlay = makeEl("div", {
+    className: "backdrop",
+    style: { position: "fixed", zIndex: "40", opacity: "0", pointerEvents: "auto" },
+    rect: { top: 0, left: 0, right: 1000, bottom: 800, width: 1000, height: 800 },
+  });
+  const root = makeEl("div", { id: "app", children: [overlay] });
+
+  const report = scanZTraps(root, { getStyle: (el) => el._style });
+  assert.equal(report.summary.invisibleClickBlocker, 1);
+  assert.equal(report.traps[0].severity, "error");
+});
+
+test("12. detects z-index-scale-violation when allowedZIndices is configured", () => {
+  const popover = makeEl("div", {
+    className: "popover",
+    style: { position: "absolute", zIndex: "47" },
+  });
+  const root = makeEl("div", { id: "app", children: [popover] });
+
+  const report = scanZTraps(root, {
+    allowedZIndices: [0, 10, 20, 30, 40, 50],
+    getStyle: (el) => el._style,
+  });
+  assert.equal(report.summary.scaleViolation, 1);
+  assert.equal(report.traps[0].severity, "warning");
+});

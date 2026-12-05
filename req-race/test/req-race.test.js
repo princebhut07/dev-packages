@@ -159,3 +159,32 @@ test("8. formatRaceReport formats clean and error summaries", () => {
   });
   assert.match(dirty, /✖ req-race detected potential race conditions/);
 });
+
+test("9. timeout mode rejects with TimeoutError and increments timeouts stat", async () => {
+  const target = createMockTarget(5);
+  const chaos = enableFetchRaceChaos({ target, mode: "timeout", timeoutMs: 20 });
+
+  await assert.rejects(() => target.fetch("/api/slow"), (err) => err.name === "TimeoutError");
+  assert.equal(chaos.getStats().timeouts, 1);
+  chaos.disable();
+});
+
+test("10. createRaceSafeFetch with dedupeMutations shares in-flight POST promise", async () => {
+  let networkCalls = 0;
+  const target = {
+    fetch: () =>
+      new Promise((resolve) => {
+        networkCalls++;
+        setTimeout(() => resolve({ ok: true, id: networkCalls }), 25);
+      }),
+  };
+
+  const safeFetch = createRaceSafeFetch(target.fetch, { dedupeMutations: true });
+  const [r1, r2] = await Promise.all([
+    safeFetch("/api/orders", { method: "POST" }),
+    safeFetch("/api/orders", { method: "POST" }),
+  ]);
+
+  assert.equal(networkCalls, 1);
+  assert.equal(r1, r2);
+});

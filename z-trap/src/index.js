@@ -154,6 +154,7 @@ export function scanZTraps(root, options = {}) {
 
   const {
     armsRaceThreshold = 999,
+    allowedZIndices = null,
     ignoreSelectors = [],
     getStyle = (el) => window.getComputedStyle(el),
   } = options;
@@ -195,7 +196,44 @@ export function scanZTraps(root, options = {}) {
       });
     }
 
+    // 1b. Non-standard z-index scale violation
+    if (
+      Array.isArray(allowedZIndices) &&
+      !Number.isNaN(zNum) &&
+      !allowedZIndices.includes(zNum)
+    ) {
+      traps.push({
+        type: "z-index-scale-violation",
+        severity: "warning",
+        element: elInfo,
+        ancestor: null,
+        message: `${elInfo.selector} uses z-index: ${zNum}, which is not in allowedZIndices [${allowedZIndices.join(", ")}].`,
+        fix: "Use a standard design-system z-index token from your scale.",
+      });
+    }
+
+    // 1c. Invisible full-screen click blocker (opacity: 0 + pointer-events !== none)
+    const elOpacity = parseFloat(style.opacity);
     const elRect = typeof el.getBoundingClientRect === "function" ? el.getBoundingClientRect() : null;
+    if (
+      style.position === "fixed" &&
+      !Number.isNaN(elOpacity) &&
+      elOpacity === 0 &&
+      style.pointerEvents !== "none" &&
+      elRect &&
+      elRect.width >= 300 &&
+      elRect.height >= 300
+    ) {
+      traps.push({
+        type: "invisible-click-blocker",
+        severity: "error",
+        element: elInfo,
+        ancestor: null,
+        message: `${elInfo.selector} is a large fixed element (${Math.round(elRect.width)}x${Math.round(elRect.height)}) with opacity: 0 and pointer-events: ${style.pointerEvents || "auto"}, silently blocking clicks.`,
+        fix: "Set pointer-events: none when hidden or unmount the overlay from the DOM.",
+      });
+    }
+
     let ancestor = el.parentElement;
     let reportedStacking = false;
     let reportedFixedHijack = false;
@@ -322,6 +360,8 @@ export function scanZTraps(root, options = {}) {
     overflowClip: traps.filter((t) => t.type === "overflow-clip").length,
     fixedContainingBlock: traps.filter((t) => t.type === "fixed-containing-block").length,
     stickyOverflowBreak: traps.filter((t) => t.type === "sticky-overflow-break").length,
+    invisibleClickBlocker: traps.filter((t) => t.type === "invisible-click-blocker").length,
+    scaleViolation: traps.filter((t) => t.type === "z-index-scale-violation").length,
     armsRace: traps.filter((t) => t.type === "z-index-arms-race").length,
   };
 
