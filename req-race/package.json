@@ -1,6 +1,6 @@
 {
   "name": "req-race",
-  "version": "0.2.0",
+  "version": "1.0.0",
   "description": "Automated stale-fetch race condition, out-of-order response chaos, and double-submit mutation tester for browsers, Playwright, and CI.",
   "type": "module",
   "main": "./src/index.js",

@@ -188,3 +188,41 @@ test("10. createRaceSafeFetch with dedupeMutations shares in-flight POST promise
   assert.equal(networkCalls, 1);
   assert.equal(r1, r2);
 });
+
+test("11. createRaceSafeFetch preserves Request.method and does not abort POST", async () => {
+  let calls = 0;
+  const target = {
+    fetch: (input) =>
+      new Promise((resolve) => {
+        calls++;
+        setTimeout(() => resolve({ ok: true, method: input.method }), 15);
+      }),
+  };
+
+  const safeFetch = createRaceSafeFetch(target.fetch);
+  const req1 = new Request("http://localhost/api/orders", { method: "POST" });
+  const req2 = new Request("http://localhost/api/orders", { method: "POST" });
+  const [r1, r2] = await Promise.all([safeFetch(req1), safeFetch(req2)]);
+
+  assert.equal(calls, 2);
+  assert.equal(r1.method, "POST");
+  assert.equal(r2.method, "POST");
+});
+
+test("12. createRaceSafeFetch retries failed GET requests up to configured retries", async () => {
+  let attempts = 0;
+  const target = {
+    fetch: () => {
+      attempts++;
+      if (attempts < 3) {
+        return Promise.reject(new Error("Transient network error"));
+      }
+      return Promise.resolve({ ok: true, attempts });
+    },
+  };
+
+  const safeFetch = createRaceSafeFetch(target.fetch, { retries: 2 });
+  const res = await safeFetch("/api/data");
+  assert.equal(res.ok, true);
+  assert.equal(res.attempts, 3);
+});

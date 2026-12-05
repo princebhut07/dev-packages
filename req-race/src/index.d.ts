@@ -44,6 +44,8 @@ export interface RaceChaosController {
 export interface RaceSafeFetchOptions {
   normalizeKey?: (url: string, method: string) => string;
   dedupeMutations?: boolean;
+  timeoutMs?: number;
+  retries?: number;
 }
 
 export function enableFetchRaceChaos(options?: RaceChaosOptions): RaceChaosController;

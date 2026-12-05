@@ -49,6 +49,8 @@ export interface StackingContextNode {
   zIndex: string;
   cssProperty: string;
   cssValue: string;
+  depth: number;
+  parentSelector: string | null;
 }
 
 export interface ScanOptions {
@@ -64,4 +66,6 @@ export function getStackingContextTrigger(
 ): { cssProperty: string; cssValue: string; reason: string; hijacksFixed: boolean } | null;
 export function scanZTraps(root?: ParentNode, options?: ScanOptions): ZTrapReport;
 export function getStackingTree(root?: ParentNode, options?: ScanOptions): StackingContextNode[];
+export function highlightZTraps(report: ZTrapReport, root?: ParentNode): number;
+export function clearZTrapHighlights(root?: ParentNode): void;
 export function formatTrapReport(report: ZTrapReport): string;

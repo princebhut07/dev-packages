@@ -247,13 +247,46 @@ export function createRaceSafeFetch(
     ? optionsOrNormalizeKey
     : optionsOrNormalizeKey.normalizeKey || defaultNormalizeKey;
   const dedupeMutations = isFn ? false : Boolean(optionsOrNormalizeKey.dedupeMutations);
+  const timeoutMs = isFn ? 0 : Number(optionsOrNormalizeKey.timeoutMs || 0);
+  const retries = isFn ? 0 : Number(optionsOrNormalizeKey.retries || 0);
 
   const controllers = new Map();
   const inFlightMutations = new Map();
 
+  const runWithTimeout = async (input, init, externalSignal) => {
+    if (!timeoutMs || timeoutMs <= 0) {
+      return fetchImpl(input, init);
+    }
+    const timeoutController = new AbortController();
+    const onExternalAbort = () => timeoutController.abort(externalSignal.reason);
+    externalSignal?.addEventListener("abort", onExternalAbort, { once: true });
+
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      timeoutController.abort(new DOMException(`Request timed out after ${timeoutMs}ms`, "TimeoutError"));
+    }, timeoutMs);
+
+    try {
+      return await fetchImpl(input, { ...init, signal: timeoutController.signal });
+    } catch (err) {
+      if (timedOut) {
+        throw new DOMException(`Request timed out after ${timeoutMs}ms`, "TimeoutError");
+      }
+      throw err;
+    } finally {
+      clearTimeout(timer);
+      externalSignal?.removeEventListener("abort", onExternalAbort);
+    }
+  };
+
   return async function raceSafeFetch(input, init = {}) {
     const url = extractUrl(input);
-    const method = (init?.method || "GET").toUpperCase();
+    const method = (
+      init?.method ||
+      (typeof input === "object" && input?.method) ||
+      "GET"
+    ).toUpperCase();
     const key = normalizeKey(url, method);
 
     if (method === "GET" || method === "HEAD") {
@@ -265,15 +298,33 @@ export function createRaceSafeFetch(
       controllers.set(key, controller);
 
       if (init?.signal) {
-        init.signal.addEventListener(
-          "abort",
-          () => controller.abort(init.signal.reason),
-          { once: true }
-        );
+        if (init.signal.aborted) {
+          controller.abort(init.signal.reason);
+        } else {
+          init.signal.addEventListener(
+            "abort",
+            () => controller.abort(init.signal.reason),
+            { once: true }
+          );
+        }
       }
 
       try {
-        return await fetchImpl(input, { ...init, signal: controller.signal });
+        let attempt = 0;
+        while (true) {
+          try {
+            return await runWithTimeout(
+              input,
+              { ...init, signal: controller.signal },
+              controller.signal
+            );
+          } catch (err) {
+            const isUserAbort = err?.name === "AbortError" || controller.signal.aborted;
+            if (isUserAbort || attempt >= retries) throw err;
+            attempt++;
+            await sleep(50 * attempt, controller.signal);
+          }
+        }
       } finally {
         if (controllers.get(key) === controller) {
           controllers.delete(key);
@@ -285,7 +336,7 @@ export function createRaceSafeFetch(
       const existing = inFlightMutations.get(key);
       if (existing) return existing;
 
-      const promise = Promise.resolve(fetchImpl(input, init)).finally(() => {
+      const promise = Promise.resolve(runWithTimeout(input, init, init?.signal)).finally(() => {
         if (inFlightMutations.get(key) === promise) {
           inFlightMutations.delete(key);
         }
@@ -294,7 +345,7 @@ export function createRaceSafeFetch(
       return promise;
     }
 
-    return fetchImpl(input, init);
+    return runWithTimeout(input, init, init?.signal);
   };
 }
 

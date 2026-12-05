@@ -15,8 +15,16 @@ export interface DoubleSubmitOptions {
   windowMs?: number;
 }
 
+export interface LoadingHangOptions {
+  url: string | RegExp;
+  trigger: () => Promise<void>;
+  loadingSelector: string;
+  timeoutMs?: number;
+}
+
 export function assertNoStaleRace(page: Page, options: StaleRaceOptions): Promise<void>;
 export function assertNoDoubleSubmit(
   page: Page,
   options: DoubleSubmitOptions
 ): Promise<{ mutationCount: number }>;
+export function assertNoLoadingHang(page: Page, options: LoadingHangOptions): Promise<void>;

@@ -15,8 +15,9 @@ Usage:
   npx req-race <url> [options]
 
 Options:
-  --mode <mode>        reverse-order | jitter | throttle-mutations (default: reverse-order)
+  --mode <mode>        reverse-order | jitter | throttle-mutations | timeout (default: reverse-order)
   --delay <ms>         Delay ms for reordered requests (default: 1000)
+  --timeout <ms>       Timeout ms when using --mode timeout (default: 1500)
   --wait <ms>          Wait ms after load to collect requests (default: 1500)
   --json               Output machine-readable JSON
   -h, --help           Show this help message
@@ -32,11 +33,26 @@ const getArgValue = (flag) => {
 const url = args.find((a) => !a.startsWith("-"));
 const mode = getArgValue("--mode") || "reverse-order";
 const delayMs = Number(getArgValue("--delay") ?? 1000);
+const timeoutMs = Number(getArgValue("--timeout") ?? 1500);
 const waitMs = Number(getArgValue("--wait") ?? 1500);
 const jsonOutput = args.includes("--json");
 
+const VALID_MODES = new Set(["reverse-order", "jitter", "throttle-mutations", "timeout"]);
+
 if (!url) {
   console.error("Error: Please provide a target URL, e.g. npx req-race http://localhost:5173");
+  process.exit(1);
+}
+
+if (!/^(https?|file):\/\//i.test(url)) {
+  console.error(`Error: Invalid URL "${url}". Expected http://, https://, or file:// URL.`);
+  process.exit(1);
+}
+
+if (!VALID_MODES.has(mode)) {
+  console.error(
+    `Error: Invalid --mode "${mode}". Expected one of: ${Array.from(VALID_MODES).join(", ")}.`
+  );
   process.exit(1);
 }
 
@@ -65,7 +81,7 @@ try {
       const enable = factory();
       window.__reqRace = enable(opts);
     },
-    { source: coreSource, opts: { mode, delayMs } }
+    { source: coreSource, opts: { mode, delayMs, timeoutMs } }
   );
 
   await page.goto(url, { waitUntil: "networkidle" });

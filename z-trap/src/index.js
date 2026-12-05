@@ -121,17 +121,16 @@ function collectElements(targetRoot) {
 }
 
 function isIgnored(el, ignoreSelectors) {
-  return (
-    ignoreSelectors.length > 0 &&
-    typeof el.matches === "function" &&
-    ignoreSelectors.some((sel) => {
-      try {
-        return el.matches(sel);
-      } catch {
-        return false;
-      }
-    })
-  );
+  if (ignoreSelectors.length === 0) return false;
+  return ignoreSelectors.some((sel) => {
+    try {
+      if (typeof el.matches === "function" && el.matches(sel)) return true;
+      if (typeof el.closest === "function" && el.closest(sel)) return true;
+      return false;
+    } catch {
+      return false;
+    }
+  });
 }
 
 /**
@@ -318,7 +317,7 @@ export function scanZTraps(root, options = {}) {
         });
       }
 
-      if (clips && isLayeredPosition && style.position !== "fixed") {
+      if (clips && isLayeredPosition && (style.position !== "fixed" || reportedFixedHijack)) {
         const aRect =
           typeof ancestor.getBoundingClientRect === "function"
             ? ancestor.getBoundingClientRect()
@@ -387,6 +386,7 @@ export function getStackingTree(root, options = {}) {
 
   const { ignoreSelectors = [], getStyle = (el) => window.getComputedStyle(el) } = options;
   const contexts = [];
+  const contextSet = new Set();
 
   for (const el of collectElements(targetRoot)) {
     if (isIgnored(el, ignoreSelectors)) continue;
@@ -394,16 +394,79 @@ export function getStackingTree(root, options = {}) {
     if (!style || style.display === "none") continue;
     const trigger = getStackingContextTrigger(style);
     if (trigger) {
+      contextSet.add(el);
+      let depth = 0;
+      let parentSelector = null;
+      let p = el.parentElement;
+      while (p) {
+        if (contextSet.has(p)) {
+          if (parentSelector === null) parentSelector = describeElement(p);
+          depth++;
+        }
+        p = p.parentElement;
+      }
       contexts.push({
         selector: describeElement(el),
         zIndex: style.zIndex || "auto",
         cssProperty: trigger.cssProperty,
         cssValue: trigger.cssValue,
+        depth,
+        parentSelector,
       });
     }
   }
 
   return contexts;
+}
+
+/**
+ * Visually highlight trapped elements and culprit ancestors in a live browser DOM.
+ * @param {object} report
+ * @param {ParentNode} [root]
+ * @returns {number} Number of highlighted elements
+ */
+export function highlightZTraps(report, root = typeof document !== "undefined" ? document : null) {
+  if (!root || !report || !Array.isArray(report.traps)) return 0;
+  let count = 0;
+  const all = collectElements(root);
+  const bySelector = new Map();
+  for (const el of all) {
+    const desc = describeElement(el);
+    if (!bySelector.has(desc)) bySelector.set(desc, el);
+  }
+
+  for (const trap of report.traps) {
+    const el = bySelector.get(trap.element?.selector);
+    if (el && el.style) {
+      el.dataset.zTrapPrevOutline = el.style.outline || "";
+      el.style.outline = trap.severity === "error" ? "2px dashed #dc2626" : "2px dashed #d97706";
+      el.setAttribute?.("data-z-trap-highlight", trap.type);
+      count++;
+    }
+    const anc = trap.ancestor ? bySelector.get(trap.ancestor.selector) : null;
+    if (anc && anc.style) {
+      anc.dataset.zTrapPrevOutline = anc.style.outline || "";
+      anc.style.outline = "2px dotted #f59e0b";
+      anc.setAttribute?.("data-z-trap-ancestor", trap.ancestor.cssProperty);
+    }
+  }
+  return count;
+}
+
+/**
+ * Remove visual outlines added by highlightZTraps().
+ * @param {ParentNode} [root]
+ */
+export function clearZTrapHighlights(root = typeof document !== "undefined" ? document : null) {
+  if (!root || typeof root.querySelectorAll !== "function") return;
+  for (const el of root.querySelectorAll("[data-z-trap-highlight], [data-z-trap-ancestor]")) {
+    if (el.style && "zTrapPrevOutline" in el.dataset) {
+      el.style.outline = el.dataset.zTrapPrevOutline;
+      delete el.dataset.zTrapPrevOutline;
+    }
+    el.removeAttribute("data-z-trap-highlight");
+    el.removeAttribute("data-z-trap-ancestor");
+  }
 }
 
 /**

@@ -41,6 +41,14 @@ export async function assertNoStaleRace(page, options) {
   }
 }
 
+function globToRegex(pattern) {
+  if (pattern instanceof RegExp) return pattern;
+  const escaped = String(pattern)
+    .replace(/[.+?^${}()|[\]\\]/g, "\\$&")
+    .replace(/\*/g, ".*");
+  return new RegExp(escaped);
+}
+
 /**
  * Rapidly double-click a button and assert that at most `maxRequests` mutation
  * requests are fired.
@@ -49,14 +57,13 @@ export async function assertNoStaleRace(page, options) {
  */
 export async function assertNoDoubleSubmit(page, options) {
   const { button, url, maxRequests = 1, windowMs = 600 } = options;
+  const urlRegex = globToRegex(url);
 
   let mutationCount = 0;
   const onRequest = (req) => {
     const method = req.method().toUpperCase();
     if (["POST", "PUT", "PATCH", "DELETE"].includes(method)) {
-      const reqUrl = req.url();
-      const matches = typeof url === "string" ? reqUrl.includes(url.replace(/\*/g, "")) : url.test(reqUrl);
-      if (matches) mutationCount++;
+      if (urlRegex.test(req.url())) mutationCount++;
     }
   };
 
@@ -75,5 +82,32 @@ export async function assertNoDoubleSubmit(page, options) {
     return { mutationCount };
   } finally {
     page.off("request", onRequest);
+  }
+}
+
+/**
+ * Abort or stall matching requests and assert the UI does not remain stuck
+ * in a loading state after `timeoutMs`.
+ * @param {import('playwright').Page} page
+ * @param {object} options
+ */
+export async function assertNoLoadingHang(page, options) {
+  const { url, trigger, loadingSelector, timeoutMs = 1500 } = options;
+  const handler = async (route) => {
+    await route.abort("timedout");
+  };
+
+  await page.route(url, handler);
+  try {
+    await trigger();
+    await page.waitForTimeout(timeoutMs);
+    const stillVisible = await page.locator(loadingSelector).first().isVisible().catch(() => false);
+    if (stillVisible) {
+      throw new Error(
+        `Infinite loading hang detected! "${loadingSelector}" is still visible ${timeoutMs}ms after request failure.`
+      );
+    }
+  } finally {
+    await page.unroute(url, handler);
   }
 }

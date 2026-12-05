@@ -242,3 +242,35 @@ test("12. detects z-index-scale-violation when allowedZIndices is configured", (
   assert.equal(report.summary.scaleViolation, 1);
   assert.equal(report.traps[0].severity, "warning");
 });
+
+test("13. detects overflow-clip on hijacked position:fixed inside transform + overflow:hidden ancestor", () => {
+  const modal = makeEl("div", {
+    className: "modal",
+    style: { position: "fixed", zIndex: "40" },
+    rect: { top: -10, left: 0, right: 120, bottom: 120 },
+  });
+  const shell = makeEl("div", {
+    className: "shell",
+    style: { transform: "translateZ(0)", overflow: "hidden" },
+    rect: { top: 0, left: 0, right: 100, bottom: 100 },
+    children: [modal],
+  });
+  const root = makeEl("div", { id: "app", children: [shell] });
+
+  const report = scanZTraps(root, { getStyle: (el) => el._style });
+  assert.equal(report.summary.fixedContainingBlock, 1);
+  assert.equal(report.summary.overflowClip, 1);
+});
+
+test("14. getStackingTree computes depth and parentSelector", () => {
+  const inner = makeEl("div", { className: "inner", style: { opacity: "0.9" } });
+  const outer = makeEl("div", { className: "outer", style: { isolation: "isolate" }, children: [inner] });
+  const root = makeEl("div", { id: "app", children: [outer] });
+
+  const tree = getStackingTree(root, { getStyle: (el) => el._style });
+  assert.equal(tree.length, 2);
+  assert.equal(tree[0].depth, 0);
+  assert.equal(tree[0].parentSelector, null);
+  assert.equal(tree[1].depth, 1);
+  assert.equal(tree[1].parentSelector, "<div.outer>");
+});

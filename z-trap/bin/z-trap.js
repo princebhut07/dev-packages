@@ -52,6 +52,11 @@ if (!url) {
   process.exit(1);
 }
 
+if (!/^(https?|file):\/\//i.test(url)) {
+  console.error(`Error: Invalid URL "${url}". Expected http://, https://, or file:// URL.`);
+  process.exit(1);
+}
+
 let playwright;
 try {
   playwright = await import("playwright");
