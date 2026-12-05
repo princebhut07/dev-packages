@@ -1,0 +1,16 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "req-race configuration",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "urls": { "type": "array", "items": { "type": "string" } },
+    "mode": { "type": ["string", "array"] },
+    "delay": { "type": "number", "minimum": 0 },
+    "timeout": { "type": "number", "minimum": 0 },
+    "wait": { "type": "number", "minimum": 0 },
+    "seed": { "type": ["number", "string"] },
+    "failOn": { "type": "array", "items": { "type": "string" } },
+    "format": { "enum": ["text", "json", "sarif", "junit", "markdown", "github"] }
+  }
+}

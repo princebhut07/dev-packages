@@ -1,26 +1,52 @@
 #!/usr/bin/env node
 
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
+import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
-import { formatRaceReport } from "../src/index.js";
+import { fileURLToPath } from "node:url";
+import {
+  MODES,
+  VERSION,
+  formatRaceReport,
+  loadConfig,
+  toJUnit,
+  toJson,
+  toMarkdown,
+  toSarif,
+} from "../dist/esm/index.js";
 
 const args = process.argv.slice(2);
 
+if (args.includes("--version") || args.includes("-v")) {
+  console.log(VERSION);
+  process.exit(0);
+}
+
+if (args.includes("--list-modes")) {
+  console.log(MODES.join("\n"));
+  process.exit(0);
+}
+
 if (args.length === 0 || args.includes("--help") || args.includes("-h")) {
   console.log(`
-req-race — Automated stale-fetch race condition & double-submit tester
+req-race v${VERSION} — Automated stale-fetch race condition & double-submit tester
 
 Usage:
   npx req-race <url> [options]
 
 Options:
-  --mode <mode>        reverse-order | jitter | throttle-mutations | timeout (default: reverse-order)
-  --delay <ms>         Delay ms for reordered requests (default: 1000)
-  --timeout <ms>       Timeout ms when using --mode timeout (default: 1500)
-  --wait <ms>          Wait ms after load to collect requests (default: 1500)
-  --json               Output machine-readable JSON
-  -h, --help           Show this help message
+  --mode <m>           Comma-separated modes (${MODES.join(" | ")})
+  --delay <ms>         Delay ms for reordered/slow/throttled requests (default: 1000)
+  --timeout <ms>       Timeout ms for timeout mode (default: 1500)
+  --wait <ms>          Wait ms after load to collect telemetry (default: 1500)
+  --seed <n>           Deterministic PRNG seed
+  --format <f>         text | json | sarif | junit | markdown (default: text)
+  --json               Alias for --format json
+  --output <file>      Write report to file
+  --fail-on <metrics>  Comma list: unaborted-stale,duplicate-mutation,timeout,failed
+  --list-modes         List all 13 chaos modes
+  --no-color           Disable ANSI colors
+  -v, --version        Show version
+  -h, --help           Show help
 `);
   process.exit(0);
 }
@@ -31,30 +57,34 @@ const getArgValue = (flag) => {
 };
 
 const url = args.find((a) => !a.startsWith("-"));
-const mode = getArgValue("--mode") || "reverse-order";
-const delayMs = Number(getArgValue("--delay") ?? 1000);
-const timeoutMs = Number(getArgValue("--timeout") ?? 1500);
-const waitMs = Number(getArgValue("--wait") ?? 1500);
-const jsonOutput = args.includes("--json");
-
-const VALID_MODES = new Set(["reverse-order", "jitter", "throttle-mutations", "timeout"]);
-
-if (!url) {
-  console.error("Error: Please provide a target URL, e.g. npx req-race http://localhost:5173");
-  process.exit(1);
+if (!url || !/^(https?|file):\/\//i.test(url)) {
+  console.error("Error: Please provide a valid http://, https://, or file:// URL.");
+  process.exit(2);
 }
 
-if (!/^(https?|file):\/\//i.test(url)) {
-  console.error(`Error: Invalid URL "${url}". Expected http://, https://, or file:// URL.`);
-  process.exit(1);
+const cfg = await loadConfig(process.cwd(), getArgValue("--config") ?? undefined);
+const modeRaw = getArgValue("--mode") ?? cfg.mode ?? "reverse-order";
+const mode = Array.isArray(modeRaw)
+  ? modeRaw
+  : String(modeRaw)
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+for (const m of mode) {
+  if (!MODES.includes(m)) {
+    console.error(`Error: Unknown mode "${m}". Run --list-modes to see valid modes.`);
+    process.exit(2);
+  }
 }
 
-if (!VALID_MODES.has(mode)) {
-  console.error(
-    `Error: Invalid --mode "${mode}". Expected one of: ${Array.from(VALID_MODES).join(", ")}.`
-  );
-  process.exit(1);
-}
+const delayMs = Number(getArgValue("--delay") ?? cfg.delay ?? 1000);
+const timeoutMs = Number(getArgValue("--timeout") ?? cfg.timeout ?? 1500);
+const waitMs = Number(getArgValue("--wait") ?? cfg.wait ?? 1500);
+const seed = getArgValue("--seed") ?? cfg.seed;
+const format = args.includes("--json") ? "json" : (getArgValue("--format") ?? cfg.format ?? "text");
+const outputFile = getArgValue("--output");
+const noColor = args.includes("--no-color") || Boolean(process.env.NO_COLOR) || !process.stdout.isTTY;
 
 let playwright;
 try {
@@ -63,25 +93,22 @@ try {
   console.error(
     "Playwright is required for CLI URL testing.\nInstall it with: npm i -D playwright && npx playwright install chromium"
   );
-  process.exit(1);
+  process.exit(3);
 }
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
-const coreSource = readFileSync(resolve(__dirname, "../src/index.js"), "utf8").replace(
-  /\bexport\s+(?=function\b)/g,
-  ""
-);
+const dir = dirname(fileURLToPath(import.meta.url));
+const browserBundle = readFileSync(resolve(dir, "../dist/browser/req-race.global.js"), "utf8");
 
 const browser = await playwright.chromium.launch({ headless: true });
 try {
   const page = await browser.newPage();
   await page.addInitScript(
-    ({ source, opts }) => {
-      const factory = new Function(`${source}\nreturn enableFetchRaceChaos;`);
-      const enable = factory();
-      window.__reqRace = enable(opts);
+    ({ bundle, opts }) => {
+      const fn = new Function(bundle);
+      fn();
+      window.__reqRace = window.ReqRace.enable(opts);
     },
-    { source: coreSource, opts: { mode, delayMs, timeoutMs } }
+    { bundle: browserBundle, opts: { mode, delayMs, timeoutMs, ...(seed ? { seed } : {}) } }
   );
 
   await page.goto(url, { waitUntil: "networkidle" });
@@ -90,10 +117,23 @@ try {
   const stats = await page.evaluate(() => window.__reqRace?.getStats() ?? null);
   const logs = await page.evaluate(() => window.__reqRace?.getLogs() ?? []);
 
-  if (jsonOutput) {
-    console.log(JSON.stringify({ stats, logs }, null, 2));
+  let output = "";
+  if (format === "json") {
+    output = JSON.stringify(toJson(stats, logs), null, 2);
+  } else if (format === "sarif") {
+    output = JSON.stringify(toSarif(stats, logs), null, 2);
+  } else if (format === "junit") {
+    output = toJUnit(stats, logs);
+  } else if (format === "markdown") {
+    output = toMarkdown(stats, logs);
   } else {
-    console.log(formatRaceReport(stats));
+    output = formatRaceReport(stats, { color: !noColor, logs });
+  }
+
+  if (outputFile) {
+    writeFileSync(resolve(process.cwd(), outputFile), output, "utf8");
+  } else {
+    console.log(output);
   }
 
   const hasIssues = stats && (stats.unabortedStaleCount > 0 || stats.duplicateMutations > 0);

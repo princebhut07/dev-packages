@@ -1,0 +1,21 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "z-trap configuration",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "urls": { "type": "array", "items": { "type": "string" } },
+    "threshold": { "type": "number", "minimum": 0 },
+    "scale": { "type": "array", "items": { "type": "number" } },
+    "ignore": { "type": "array", "items": { "type": "string" } },
+    "rules": {
+      "type": "object",
+      "additionalProperties": { "enum": ["off", "info", "warning", "error"] }
+    },
+    "failOn": { "enum": ["off", "info", "warning", "error"] },
+    "viewports": { "type": "array", "items": { "type": "string" } },
+    "wait": { "type": "number", "minimum": 0 },
+    "timeout": { "type": "number", "minimum": 0 },
+    "format": { "enum": ["text", "json", "sarif", "junit", "markdown", "github"] }
+  }
+}
