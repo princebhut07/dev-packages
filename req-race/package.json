@@ -1,0 +1,53 @@
+{
+  "name": "req-race",
+  "version": "0.1.0",
+  "description": "Automated stale-fetch race condition, out-of-order response chaos, and double-submit mutation tester for browsers, Playwright, and CI.",
+  "type": "module",
+  "main": "./src/index.js",
+  "types": "./src/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.d.ts",
+      "default": "./src/index.js"
+    },
+    "./playwright": {
+      "types": "./src/playwright.d.ts",
+      "default": "./src/playwright.js"
+    }
+  },
+  "bin": {
+    "req-race": "bin/req-race.js"
+  },
+  "files": [
+    "bin",
+    "src",
+    "README.md"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  },
+  "keywords": [
+    "fetch",
+    "race-condition",
+    "stale-fetch",
+    "abortcontroller",
+    "double-submit",
+    "chaos-testing",
+    "playwright",
+    "testing",
+    "cli"
+  ],
+  "author": "Prince Bhut",
+  "license": "MIT",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "peerDependencies": {
+    "playwright": ">=1.40.0"
+  },
+  "peerDependenciesMeta": {
+    "playwright": {
+      "optional": true
+    }
+  }
+}

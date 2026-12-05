@@ -1,0 +1,55 @@
+{
+  "name": "z-trap",
+  "version": "0.2.0",
+  "description": "Automated CSS stacking-context, overflow-clip, fixed-hijack, sticky-break, and z-index arms-race detector for live DOMs, Playwright, and CI.",
+  "type": "module",
+  "main": "./src/index.js",
+  "types": "./src/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.d.ts",
+      "default": "./src/index.js"
+    },
+    "./playwright": {
+      "types": "./src/playwright.d.ts",
+      "default": "./src/playwright.js"
+    }
+  },
+  "bin": {
+    "z-trap": "bin/z-trap.js"
+  },
+  "files": [
+    "bin",
+    "src",
+    "README.md"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  },
+  "keywords": [
+    "css",
+    "z-index",
+    "stacking-context",
+    "overflow",
+    "position-sticky",
+    "position-fixed",
+    "playwright",
+    "dom",
+    "devtools",
+    "cli",
+    "lint"
+  ],
+  "author": "Prince Bhut",
+  "license": "MIT",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "peerDependencies": {
+    "playwright": ">=1.40.0"
+  },
+  "peerDependenciesMeta": {
+    "playwright": {
+      "optional": true
+    }
+  }
+}
