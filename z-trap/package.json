@@ -111,6 +111,15 @@
   ],
   "author": "Prince Bhut",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/princebhut07/dev-packages.git",
+    "directory": "z-trap"
+  },
+  "homepage": "https://github.com/princebhut07/dev-packages/tree/main/z-trap#readme",
+  "bugs": {
+    "url": "https://github.com/princebhut07/dev-packages/issues"
+  },
   "engines": {
     "node": ">=18.0.0"
   },
