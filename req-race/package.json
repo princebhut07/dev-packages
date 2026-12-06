@@ -1,6 +1,6 @@
 {
   "name": "req-race",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "description": "Automated stale-fetch race condition, out-of-order response chaos, timeout, and double-submit mutation tester for browsers, Playwright, Puppeteer, Cypress, and CI.",
   "type": "module",
   "sideEffects": false,
