@@ -33,7 +33,10 @@ jobs:
           npm run typecheck
           npm test
           npm run check:pkg
-          npm publish --provenance --access public
+      - name: Publish to npm
+        if: ${{ secrets.NPM_TOKEN != '' }}
+        working-directory: ${{ steps.pkg.outputs.dir }}
+        run: npm publish --provenance --access public
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
       - uses: softprops/action-gh-release@v2
