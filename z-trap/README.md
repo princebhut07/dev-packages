@@ -1,18 +1,36 @@
 # z-trap
 
-**Automated CSS stacking-context, overflow-clip, `position: fixed` hijack, `position: sticky` break, and `z-index` arms-race detector** for live DOMs, Playwright, and CI.
+**Find and fix CSS `z-index` traps, stacking-context bugs, `overflow: hidden` clipping, broken `position: sticky`, and hijacked `position: fixed` modals** in live DOMs, Playwright, Vitest, Puppeteer, Cypress, and CI.
 
-Zero runtime dependencies for the core DOM scanner. Optional `playwright` peer dependency for CLI and E2E test assertions.
+Zero runtime dependencies for the core DOM scanner. Optional `playwright` peer dependency for CLI URL scanning and Playwright E2E assertions.
 
 ---
 
-## Why `z-trap`?
+## Table of Contents
 
-Every frontend developer has hit the *"why is my `z-[9999]` dropdown behind the navbar or getting cut off?"* bug.
+- [What Problem Does `z-trap` Solve?](#what-problem-does-z-trap-solve)
+- [Installation](#installation)
+- [Simple 30-Second Example](#simple-30-second-example)
+- [All 13 Detection Rules](#all-13-detection-rules)
+- [1. CLI Usage & Options](#1-cli-usage--options)
+- [2. Playwright, Vitest, Puppeteer & Cypress](#2-playwright-vitest-puppeteer--cypress)
+- [3. Browser & DevTools Usage](#3-browser--devtools-usage)
+- [4. Baselines, Diffing & Configuration](#4-baselines-diffing--configuration)
+- [Example Output](#example-output)
+- [License](#license)
 
-* **Static linters (ESLint / Tailwind plugins) can't catch it** because stacking contexts and overflow clips depend on computed styles across the live DOM tree.
-* **Browser DevTools extensions are manual** — you have to inspect elements one by one.
-* **`z-trap` automates it** in a 1-line browser call, a Playwright test assertion, or a CI CLI command.
+---
+
+## What Problem Does `z-trap` Solve?
+
+Every frontend developer has seen: *"My dropdown has `z-index: 9999`, why is it still behind the navbar or getting cut off?"*
+
+Common CSS causes include:
+- A parent element has `transform`, `opacity < 1`, `filter`, or `isolation: isolate`, creating a **new stacking context** that traps your child's `z-index`.
+- A parent has `overflow: hidden`, **clipping** your `position: absolute` tooltip or **breaking** `position: sticky`.
+- A parent has `transform` or `filter`, **hijacking** a `position: fixed` modal so it positions relative to that parent instead of the viewport.
+
+Static linters cannot see computed styles across the live DOM tree. `z-trap` inspects the live rendered DOM and tells you **which element is broken, which ancestor caused it, and how to fix it**.
 
 ---
 
@@ -22,7 +40,7 @@ Every frontend developer has hit the *"why is my `z-[9999]` dropdown behind the 
 npm install z-trap
 ```
 
-For CLI URL scanning (`npx z-trap <url>`), ensure Playwright is installed:
+If you want to run the CLI (`npx z-trap <url>`) or Playwright E2E helpers:
 
 ```bash
 npm install -D playwright
@@ -31,52 +49,119 @@ npx playwright install chromium
 
 ---
 
-## What `z-trap` Detects
+## Simple 30-Second Example
 
-| Trap Type | Severity | What It Catches |
-| --- | --- | --- |
-| `stacking-context` | `error` | A `z-index > 0` element trapped inside an ancestor with `transform`, `opacity < 1`, `filter`, `backdrop-filter`, `isolation: isolate`, `perspective`, `clip-path`, `mix-blend-mode`, `contain`, `will-change`, or `position + z-index`. |
-| `overflow-clip` | `error` | A positioned (`absolute` / `sticky`) element whose bounding box extends outside an ancestor with `overflow: hidden` or `overflow: clip`. |
-| `fixed-containing-block` | `error` | A `position: fixed` modal/drawer hijacked by an ancestor with `transform`, `filter`, `backdrop-filter`, `perspective`, `contain`, or `will-change` (so it no longer positions relative to the viewport). |
-| `sticky-overflow-break` | `warning` | A `position: sticky` element blocked from sticking by an ancestor with `overflow: hidden \| clip \| auto \| scroll`. |
-| `z-index-arms-race` | `warning` | Inflated `z-index` values (default `>= 999`) used to fight a trapped stacking context. |
+### Option A: Scan any running URL from your terminal
+
+```bash
+npx z-trap http://localhost:5173
+```
+
+### Option B: Scan the DOM directly in JavaScript
+
+```js
+import { scanZTraps, formatTrapReport } from "z-trap";
+
+const report = scanZTraps(document.body);
+
+if (report.summary.error > 0) {
+  console.warn(formatTrapReport(report));
+}
+```
 
 ---
 
-## CLI Usage
+## All 13 Detection Rules
+
+| Rule ID | Default Severity | What It Catches |
+| --- | --- | --- |
+| `stacking-context` | `error` | A `z-index` element is trapped inside an ancestor stacking context and cannot rise above overlapping elements outside it. |
+| `overflow-clip` | `error` | A positioned element extends outside an ancestor with `overflow: hidden` or `overflow: clip`. |
+| `fixed-containing-block` | `error` | A `position: fixed` element is hijacked by an ancestor `transform`, `filter`, `backdrop-filter`, `perspective`, `contain`, or `will-change`. |
+| `invisible-click-blocker` | `error` | A large visually invisible overlay (`opacity: 0` / transparent) intercepts clicks over interactive elements. |
+| `sticky-overflow-break` | `warning` | A `position: sticky` element cannot stick because an ancestor has `overflow: hidden \| clip \| auto \| scroll`. |
+| `z-index-scale-violation` | `warning` | An element's `z-index` is not in your configured `allowedZIndices` scale. |
+| `z-index-arms-race` | `warning` | An element uses an inflated `z-index` (default `>= 999`). |
+| `z-index-ineffective` | `warning` | `z-index` set on a `position: static` element (outside flex/grid) has no effect. |
+| `negative-z-index-hidden` | `warning` | A negative `z-index` paints behind an opaque-background ancestor in the same stacking context. |
+| `sticky-no-offset` | `warning` | A `position: sticky` element has no `top`, `right`, `bottom`, or `left` offset and will never stick. |
+| `top-layer-ignores-z-index` | `info` | A top-layer element (open `<dialog>`, `popover`, fullscreen) ignores `z-index`. |
+| `z-index-tie` | `info` | Overlapping siblings in the same stacking context share the same `z-index` and depend on DOM order. |
+| `cross-origin-frame-skipped` | `info` | A cross-origin `<iframe>` could not be scanned. |
+
+You can inspect any rule in the terminal:
+
+```bash
+npx z-trap --list-rules
+npx z-trap --explain stacking-context
+```
+
+---
+
+## 1. CLI Usage & Options
 
 ```bash
 # Scan a local dev server
 npx z-trap http://localhost:5173
 
-# Mobile viewport + print all stacking contexts + strict warnings
-npx z-trap http://localhost:5173 --viewport 375x812 --tree --fail-on-warning
+# Scan mobile & desktop viewports in Firefox and fail on warnings
+npx z-trap http://localhost:5173 --viewports 375x812,1440x900 --browser firefox --fail-on warning
 
-# Output JSON for CI pipelines
-npx z-trap http://localhost:5173 --json --threshold 500
+# Print stacking context tree and output SARIF for GitHub Code Scanning
+npx z-trap http://localhost:5173 --tree --format sarif --output z-trap.sarif
+
+# Save a baseline of known issues and only fail on new ones in CI
+npx z-trap http://localhost:5173 --baseline z-trap-baseline.json --update-baseline
+npx z-trap http://localhost:5173 --baseline z-trap-baseline.json
 ```
 
 ### CLI Options
 
 | Flag | Description | Default |
 | --- | --- | --- |
-| `--json` | Output machine-readable JSON | `false` |
+| `--format <f>` | Output format: `text` \| `json` \| `sarif` \| `junit` \| `markdown` \| `github` | `text` |
+| `--json` | Alias for `--format json` | `false` |
+| `--output <file>` | Write report to file instead of stdout | stdout |
 | `--tree` | Also print all detected CSS stacking contexts | `false` |
 | `--threshold <num>` | Z-index arms-race warning threshold | `999` |
-| `--wait <ms>` | Wait time after `networkidle` before scanning | `300` |
+| `--scale <nums>` | Allowed `z-index` values, e.g. `0,10,20,30,40,50` | — |
+| `--wait <ms>` | Wait ms after load before scanning | `300` |
+| `--wait-for <sel>` | Wait until selector is visible before scanning | — |
 | `--ignore <sel>` | Comma-separated CSS selectors to skip | `""` |
-| `--viewport <WxH>` | Viewport dimensions (e.g., `1440x900`, `375x812`) | Playwright default |
-| `--fail-on-warning` | Exit with code `1` on warnings as well as errors | `false` |
+| `--root <sel>` | Scan only inside this subtree selector | `body` |
+| `--viewport <WxH>` | Single viewport size, e.g. `1440x900` or `375x812` | Playwright default |
+| `--viewports <list>` | Comma-separated viewports, e.g. `375x812,1440x900` | — |
+| `--browser <b>` | Browser engine: `chromium` \| `firefox` \| `webkit` | `chromium` |
+| `--timeout <ms>` | Navigation timeout in ms | `30000` |
+| `--rules <list>` | Enable only these rule IDs | all |
+| `--disable-rules <l>` | Disable these rule IDs | — |
+| `--fail-on <level>` | Exit with code `1` at: `off` \| `info` \| `warning` \| `error` | `error` |
+| `--fail-on-warning` | Alias for `--fail-on warning` | `false` |
+| `--baseline <file>` | Ignore issues already recorded in baseline JSON | — |
+| `--update-baseline` | Write current issues to `--baseline` file and exit `0` | — |
+| `--config <file>` | Explicit config file path | auto-discovered |
+| `--list-rules` | Print all 13 rules | — |
+| `--explain <rule>` | Print detailed explanation for a rule | — |
+| `--quiet` / `--verbose` | Adjust output verbosity | normal |
+| `--no-color` | Disable ANSI colors | — |
+| `-v, --version` | Show package version | — |
+| `-h, --help` | Show help | — |
 
 ---
 
-## Playwright Integration (`z-trap/playwright`)
+## 2. Playwright, Vitest, Puppeteer & Cypress
 
-Fail your E2E tests automatically whenever a PR introduces a stacking or overflow trap:
+### Playwright (`z-trap/playwright`)
 
 ```js
 import { test } from "@playwright/test";
-import { assertNoZTraps } from "z-trap/playwright";
+import {
+  assertNoZTraps,
+  assertNoZTrapsInStates,
+  scanPageForZTraps,
+  explainPageElement,
+  getPageStackingTree,
+} from "z-trap/playwright";
 
 test("page has no CSS z-index or overflow traps", async ({ page }) => {
   await page.goto("http://localhost:5173");
@@ -86,38 +171,127 @@ test("page has no CSS z-index or overflow traps", async ({ page }) => {
     ignoreSelectors: [".third-party-widget"],
   });
 });
+
+test("modal and dropdown states are trap-free", async ({ page }) => {
+  await page.goto("http://localhost:5173");
+
+  await assertNoZTrapsInStates(page, [
+    { name: "default", action: async () => {} },
+    { name: "modal open", action: async () => { await page.click("#open-modal"); } },
+  ]);
+});
 ```
 
-You can also inspect the raw report or stacking context list:
+### Vitest (`z-trap/vitest`)
 
 ```js
-import { scanPageForZTraps, getPageStackingTree } from "z-trap/playwright";
+import { expect, test } from "vitest";
+import { registerZTrapMatchers } from "z-trap/vitest";
 
-const report = await scanPageForZTraps(page);
-const contexts = await getPageStackingTree(page);
+registerZTrapMatchers(expect);
+
+test("component has no z-index traps", () => {
+  expect(document.body).toHaveNoZTraps();
+});
+```
+
+### Puppeteer (`z-trap/puppeteer`) & Cypress (`z-trap/cypress`)
+
+```js
+// Puppeteer
+import { assertNoZTraps } from "z-trap/puppeteer";
+await assertNoZTraps(page);
+
+// Cypress (in cypress/support/e2e.js)
+import { registerZTrapCommands } from "z-trap/cypress";
+registerZTrapCommands();
+// Then in specs: cy.assertNoZTraps()
 ```
 
 ---
 
-## Browser / React Usage
+## 3. Browser & DevTools Usage
 
-Run `scanZTraps()` directly in your app, Storybook decorator, or browser console:
+### Core DOM Helpers
 
 ```js
-import { scanZTraps, getStackingTree, formatTrapReport } from "z-trap";
+import {
+  scanZTraps,
+  explainElement,
+  getStackingTree,
+  highlightZTraps,
+  clearZTrapHighlights,
+  observeZTraps,
+  formatTrapReport,
+} from "z-trap";
 
+// 1. Scan the page
 const report = scanZTraps(document.body, {
   armsRaceThreshold: 999,
+  allowedZIndices: [0, 10, 20, 30, 40, 50],
   ignoreSelectors: ["#devtools"],
 });
 
-if (report.summary.errors > 0) {
-  console.warn(formatTrapReport(report));
-}
+// 2. Visually outline trapped elements on the page
+highlightZTraps(report);
+// clearZTrapHighlights();
 
-// Optional: inspect every stacking context in the subtree
+// 3. Explain why a specific element is or isn't trapped
+const info = explainElement(document.querySelector(".dropdown-menu"));
+console.log(info);
+
+// 4. Inspect every stacking context in the subtree
 const contexts = getStackingTree(document.body);
+
+// 5. Watch for traps dynamically in dev mode
+const stop = observeZTraps(document.body, (nextReport) => {
+  if (nextReport.summary.error > 0) {
+    console.warn(formatTrapReport(nextReport));
+  }
+});
 ```
+
+### `<script>` Tag (`z-trap/browser`)
+
+```html
+<script src="./node_modules/z-trap/dist/browser/z-trap.global.js"></script>
+<script>
+  const report = window.ZTrap.scanZTraps(document.body);
+  console.log(window.ZTrap.formatTrapReport(report));
+</script>
+```
+
+---
+
+## 4. Baselines, Diffing & Configuration
+
+### Baselines & Report Diffing
+
+Track only **new** traps in existing apps:
+
+```js
+import { scanZTraps, createBaseline, applyBaseline, diffReports } from "z-trap";
+
+const baseline = createBaseline(scanZTraps(document.body));
+const current = scanZTraps(document.body);
+const filtered = applyBaseline(current, baseline);
+const diff = diffReports(current, baseline);
+```
+
+### Config File (`z-trap.config.json` / `defineConfig`)
+
+```js
+import { defineConfig } from "z-trap";
+
+export default defineConfig({
+  armsRaceThreshold: 500,
+  allowedZIndices: [0, 10, 20, 30, 40, 50],
+  ignoreSelectors: [".third-party-widget"],
+  failOn: "warning",
+});
+```
+
+A JSON Schema is included at `z-trap/config.schema.json`.
 
 ---
 
