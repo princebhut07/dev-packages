@@ -311,6 +311,19 @@ z-trap scanned 12 layered element(s) and found 2 issue(s) (1 errors, 1 warnings)
 
 ---
 
+## Common Questions (FAQ)
+
+### Why is `z-index: 9999` not working?
+An ancestor element likely has `transform`, `opacity < 1`, `filter`, `backdrop-filter`, or `isolation: isolate`, which creates a new CSS stacking context and traps your element's `z-index`. Run `scanZTraps(document.body)` or `npx z-trap <url>` to pinpoint the exact ancestor and CSS property.
+
+### Why is `position: fixed` stuck inside a parent instead of the viewport?
+An ancestor with `transform`, `filter`, `perspective`, `contain`, or `will-change` hijacks `position: fixed` containing blocks (`fixed-containing-block` rule).
+
+### Why is `position: sticky` not sticking?
+Either an ancestor has `overflow: hidden | clip | auto | scroll` (`sticky-overflow-break` rule), or the sticky element has no `top`/`right`/`bottom`/`left` offset (`sticky-no-offset` rule).
+
+---
+
 ## License
 
 MIT

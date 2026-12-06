@@ -357,6 +357,19 @@ A JSON Schema is included at `req-race/config.schema.json`.
 
 ---
 
+## Common Questions (FAQ)
+
+### How do I cancel a previous `fetch` request in JavaScript or React?
+Use `createRaceSafeFetch()` instead of `fetch()`. Each new `GET`/`HEAD` request to the same endpoint automatically aborts the older in-flight request via `AbortController`.
+
+### How do I prevent double-submit on a button click?
+Wrap your submit handler with `createMutationLock(fn)` for runtime protection, and use `assertNoDoubleSubmit()` in Playwright to verify your UI in CI.
+
+### How can I reproduce stale `fetch` race conditions on `localhost`?
+Call `enableFetchRaceChaos({ mode: "reverse-order", delayMs: 1000 })` in dev mode, or run `npx req-race http://localhost:5173 --mode reverse-order`.
+
+---
+
 ## License
 
 MIT
